@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Galaxy Number Checker — Offline</title>
+<style>
+  :root {
+    --panel-bg: rgba(10,10,15,0.45);
+    --accent1: #58f0ff;
+    --accent2: #9b5cff;
+    --accent3: #ff8fb3;
+  }
+  * { box-sizing: border-box; }
+  html,body { height:100%; margin:0; background:#000; font-family: system-ui, Arial, sans-serif; color:#fff; }
+  canvas { position:fixed; inset:0; z-index:0; display:block; }
+  .ui {
+    position:relative;
+    z-index:2;
+    min-width:320px;
+    width:clamp(320px, 46%, 520px);
+    margin:6vh auto;
+    padding:28px;
+    border-radius:16px;
+    background: linear-gradient(135deg, rgba(255,255,255,0.03), rgba(0,0,0,0.2));
+    box-shadow: 0 8px 40px rgba(0,0,0,0.7), inset 0 1px 0 rgba(255,255,255,0.02);
+    backdrop-filter: blur(8px) saturate(1.1);
+    text-align:center;
+  }
+  h1 {
+    margin: 0 0 14px 0;
+    font-size:1.6rem;
+    letter-spacing:1px;
+    color:var(--accent1);
+    text-shadow: 0 0 12px rgba(88,240,255,0.18), 0 0 30px rgba(155,92,255,0.08);
+  }
+  .subtitle { color:#cfeef6; opacity:0.85; margin-bottom:18px; font-size:0.95rem; }
+  .row { display:flex; justify-content:center; gap:10px; align-items:center; flex-wrap:wrap; }
+  input[type="text"], input[type="number"] {
+    padding:12px 14px;
+    border-radius:10px;
+    border:1px solid rgba(255,255,255,0.06);
+    background: rgba(0,0,0,0.35);
+    color:#fff;
+    outline:none;
+    width:170px;
+    font-size:1rem;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.6), inset 0 1px 0 rgba(255,255,255,0.02);
+  }
+  button {
+    padding:10px 16px;
+    border-radius:10px;
+    border:none;
+    cursor:pointer;
+    font-weight:600;
+    background: linear-gradient(90deg, var(--accent1), var(--accent2));
+    color:#041017;
+    box-shadow: 0 8px 30px rgba(91,72,255,0.18);
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  button:active { transform:translateY(2px) scale(.995); }
+  .result {
+    margin-top:18px;
+    font-size:1.1rem;
+    padding:10px 16px;
+    display:inline-block;
+    border-radius:10px;
+    background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    box-shadow: 0 6px 18px rgba(0,0,0,0.6);
+    min-width:220px;
+  }
+  .pos { color:#b6ffcf; text-shadow:0 0 8px rgba(182,255,207,0.12); }
+  .neg { color:#ffb3c6; text-shadow:0 0 8px rgba(255,179,198,0.12); }
+  .neu { color:#9bdcff; text-shadow:0 0 8px rgba(155,220,255,0.12); }
+  .hint { margin-top:8px; font-size:0.82rem; color:#bcd; opacity:0.8; }
+  footer { text-align:center; margin-top:18px; color:#88b; font-size:0.82rem; opacity:0.9; }
+  /* small screen tweaks */
+  @media (max-width:420px) {
+    .ui { margin:4vh 14px; width:auto; padding:18px; }
+    input { width: 140px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="starsCanvas"></canvas>
+
+<div class="ui" role="main">
+  <h1>🌌 Galaxy Number Checker</h1>
+  <div class="subtitle">Type any number — instant check (offline)</div>
+
+  <div class="row">
+    <input id="num" type="text" inputmode="decimal" placeholder="e.g. 42 or -3.5" />
+    <button id="btn">Check</button>
+  </div>
+
+  <div id="out" class="result" aria-live="polite">Result will appear here</div>
+  <div class="hint">No internet needed • Smooth animation • Low CPU mode auto</div>
+  <footer>Made for Ajit — Enjoy the stars ✨</footer>
+</div>
+
+<script>
+/* =========================
+   Galaxy animation (offline)
+   - multi-layer stars
+   - twinkle
+   - colorful moving nebula blobs
+   - occasional shooting stars
+   - retina support & auto-performance throttle
+   ========================= */
+
+const cvs = document.getElementById('starsCanvas');
+const ctx = cvs.getContext('2d', { alpha:true });
+let W = window.innerWidth, H = window.innerHeight;
+let DPR = Math.max(1, window.devicePixelRatio || 1);
+let stars = [], bgStars = [], blobs = [], shoots = [];
+let lowPerf = false;
+
+// Resize canvas for crispness
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  DPR = Math.max(1, window.devicePixelRatio || 1);
+  // If very small device or low memory, cap DPR
+  if (W * H > 2500000) DPR = Math.min(DPR, 1.5);
+  cvs.width = Math.floor(W * DPR);
+  cvs.height = Math.floor(H * DPR);
+  cvs.style.width = W + 'px';
+  cvs.style.height = H + 'px';
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+// Create background faint stars (lots, slow)
+function genBgStars(n=300) {
+  bgStars = [];
+  for (let i=0;i<n;i++) {
+    bgStars.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: Math.random() * 0.8 + 0.1,
+      a: Math.random() * 0.5 + 0.05
+    });
+  }
+}
+
+// Create foreground twinkling stars
+function genStars(n=160) {
+  stars = [];
+  for (let i=0;i<n;i++) {
+    stars.push({
+      x: Math.random()*W,
+      y: Math.random()*H,
+      r: Math.random()*1.6 + 0.4,
+      a: Math.random()*0.9 + 0.1,
+      twinkleSpeed: Math.random()*0.02 + 0.01,
+      phase: Math.random()*Math.PI*2,
+      vx: (Math.random()-0.5)*0.02,
+      vy: (Math.random()*0.2)+0.03
+    });
+  }
+}
+
+// Create moving nebula blobs
+function genBlobs(n=3) {
+  blobs = [];
+  const colors = [
+    {c1:'#673ab7', c2:'#00e5ff'},
+    {c1:'#ff8a65', c2:'#ff3d81'},
+    {c1:'#7c4dff', c2:'#00f0a1'}
+  ];
+  for (let i=0;i<n;i++){
+    const s = (Math.min(W,H) * (0.25 + Math.random()*0.6));
+    const col = colors[i % colors.length];
+    blobs.push({
+      x: Math.random()*W,
+      y: Math.random()*H,
+      size: s,
+      vx: (Math.random()-0.5)*0.12,
+      vy: (Math.random()-0.5)*0.08,
+      c1: col.c1, c2: col.c2,
+      alpha: 0.18 + Math.random()*0.12,
+      angle: Math.random()*Math.PI*2,
+      spin: (Math.random()-0.5)*0.002
+    });
+  }
+}
+
+// Shooting stars
+function spawnShoot() {
+  if (lowPerf) return;
+  shoots.push({
+    x: Math.random()*W,
+    y: Math.random()*H*0.4,
+    len: 80 + Math.random()*220,
+    speed: 10 + Math.random()*10,
+    angle: -0.35 - Math.random()*0.3,
+    life: 0,
+    maxLife: 30 + Math.random()*40,
+  });
+}
+
+// Initialize
+function init() {
+  // If device small, reduce counts
+  const area = W*H;
+  lowPerf = (area < 400000) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2);
+  genBgStars(lowPerf ? 140 : 420);
+  genStars(lowPerf ? 70 : 180);
+  genBlobs(lowPerf ? 2 : 4);
+  // occasional shoots
+  setInterval(spawnShoot, lowPerf ? 3500 : 1800);
+}
+init();
+window.addEventListener('orientationchange', ()=>{ setTimeout(init,300); });
+
+// Draw functions
+function drawBg() {
+  // soft gradient background
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0, '#030317');
+  g.addColorStop(0.35, '#081027');
+  g.addColorStop(1, '#02000a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,W,H);
+
+  // faint background stars
+  for (let s of bgStars) {
+    ctx.globalAlpha = s.a * 0.9;
+    ctx.beginPath();
+    ctx.fillStyle = 'white';
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawBlobs(time) {
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (let b of blobs) {
+    // update
+    b.x += b.vx;
+    b.y += b.vy;
+    b.angle += b.spin;
+    // wrap
+    if (b.x < -b.size) b.x = W + b.size;
+    if (b.x > W + b.size) b.x = -b.size;
+    if (b.y < -b.size) b.y = H + b.size;
+    if (b.y > H + b.size) b.y = -b.size;
+
+    // large radial gradient with blur via shadow
+    const grd = ctx.createRadialGradient(b.x, b.y, b.size*0.02, b.x, b.y, b.size);
+    grd.addColorStop(0, hexToRgba(b.c1, b.alpha));
+    grd.addColorStop(0.5, hexToRgba(b.c2, b.alpha*0.6));
+    grd.addColorStop(1, hexToRgba('#000000', 0));
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    // draw an ellipse-like blob by scaling
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.rotate(b.angle);
+    ctx.scale(1.6, 1);
+    ctx.arc(0, 0, b.size, 0, Math.PI*2);
+    ctx.restore();
+    // soft shadow to create glow (works offline)
+    ctx.shadowColor = hexToRgba(b.c2, 0.25);
+    ctx.shadowBlur = Math.min(160, b.size*0.25);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
+}
+
+function drawStars(time) {
+  for (let s of stars) {
+    // twinkle
+    s.phase += s.twinkleSpeed;
+    const a = s.a * (0.6 + 0.4 * Math.sin(s.phase));
+    // move slowly downward to give motion parallax
+    s.x += s.vx; s.y += s.vy * 0.35;
+    if (s.y > H + 5) { s.y = -6; s.x = Math.random()*W; }
+    if (s.x < -10) s.x = W+10;
+    if (s.x > W+10) s.x = -10;
+    ctx.globalAlpha = a;
+    // small glow
+    ctx.beginPath();
+    ctx.fillStyle = 'white';
+    // draw a brighter center and faint halo
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+    ctx.fill();
+    if (s.r > 1.4) {
+      ctx.beginPath();
+      ctx.globalAlpha = a*0.25;
+      ctx.arc(s.x, s.y, s.r*3.6, 0, Math.PI*2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawShoots() {
+  for (let i = shoots.length-1; i >= 0; i--) {
+    const sh = shoots[i];
+    sh.life++;
+    const t = sh.life / sh.maxLife;
+    const x2 = sh.x + Math.cos(sh.angle) * sh.len;
+    const y2 = sh.y + Math.sin(sh.angle) * sh.len;
+    // fade tail
+    ctx.save();
+    ctx.globalAlpha = 1 - t;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(sh.x, sh.y);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    // bright head
+    ctx.beginPath();
+    ctx.fillStyle = 'white';
+    ctx.arc(sh.x, sh.y, 2.2*(1 - t*0.6), 0, Math.PI*2);
+    ctx.fill();
+    ctx.restore();
+    // advance
+    sh.x += Math.cos(sh.angle)*sh.speed;
+    sh.y += Math.sin(sh.angle)*sh.speed;
+    if (sh.life > sh.maxLife || sh.x < -50 || sh.x > W+50 || sh.y < -50 || sh.y > H+50) {
+      shoots.splice(i,1);
+    }
+  }
+}
+
+// utility: hex to rgba
+function hexToRgba(hex, alpha=1) {
+  // clean hex
+  hex = hex.replace('#','');
+  if (hex.length === 3) hex = hex.split('').map(c=>c+c).join('');
+  const bigint = parseInt(hex,16);
+  const r = (bigint >> 16) & 255;
+  const g = (bigint >> 8) & 255;
+  const b = bigint & 255;
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+// animation loop
+let last = 0;
+function loop(ts) {
+  const elapsed = ts - last;
+  last = ts;
+  // clear
+  ctx.clearRect(0,0,W,H);
+  drawBg();
+  drawBlobs(ts);
+  drawStars(ts);
+  drawShoots();
+
+  // throttle frame rate on low perf
+  if (lowPerf) {
+    // 30 FPS target
+    setTimeout(()=> requestAnimationFrame(loop), 33);
+  } else {
+    requestAnimationFrame(loop);
+  }
+}
+requestAnimationFrame(loop);
+
+/* =========================
+   UI logic (number checking)
+   ========================= */
+const btn = document.getElementById('btn');
+const inp = document.getElementById('num');
+const out = document.getElementById('out');
+
+function showResult(txt, cls) {
+  out.textContent = txt;
+  out.className = 'result ' + cls;
+}
+
+btn.addEventListener('click', doCheck);
+inp.addEventListener('keydown', (e)=>{ if (e.key === 'Enter') doCheck(); });
+
+function doCheck(){
+  const v = inp.value.trim();
+  if (v === '') { showResult('⚠ Please enter a number', ''); return; }
+  // allow decimal and negative
+  const n = Number(v);
+  if (!isFinite(n)) { showResult('⚠ Invalid number', ''); return; }
+  if (n > 0) showResult(`✅ ${n} is Positive`, 'pos');
+  else if (n < 0) showResult(`❌ ${n} is Negative`, 'neg');
+  else showResult(`⭕ ${n} is Neutral (Zero)`, 'neu');
+}
+
+/* small helper: re-gen on first user interaction for perf */
+let warmed = false;
+function warmUp() {
+  if (warmed) return;
+  warmed = true;
+  init();
+}
+window.addEventListener('pointerdown', warmUp, {once:true});
+window.addEventListener('touchstart', warmUp, {once:true});
+</script>
+</body>
+</html>
